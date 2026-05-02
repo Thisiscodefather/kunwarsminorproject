@@ -1,0 +1,1564 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MoodSense AI — Face & Mood Music Recommender</title>
+  <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;1,9..40,400&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.12/dist/face-api.js"></script>
+
+  <style>
+    /* ============================================================
+       DESIGN TOKENS
+    ============================================================ */
+    :root {
+      --bg:       #05060f;
+      --surface:  #0c0e1d;
+      --card:     rgba(14, 17, 35, 0.85);
+      --card2:    rgba(20, 24, 48, 0.7);
+      --border:   rgba(255,255,255,0.07);
+      --border-hi:rgba(0,245,200,0.35);
+      --cyan:     #00f5c8;
+      --violet:   #8b5cf6;
+      --pink:     #e879f9;
+      --gold:     #fbbf24;
+      --red:      #f87171;
+      --text:     #e8eaf6;
+      --muted:    #7886a0;
+      --dim:      #3a4260;
+      --r:        14px;
+      --r-sm:     9px;
+    }
+
+    /* ============================================================
+       RESET + BASE
+    ============================================================ */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: 'DM Sans', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      overflow-x: hidden;
+      line-height: 1.6;
+    }
+
+    /* ============================================================
+       ANIMATED BACKGROUND
+    ============================================================ */
+    .bg-orbs {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+      overflow: hidden;
+    }
+    .orb {
+      position: absolute;
+      border-radius: 50%;
+      filter: blur(90px);
+      opacity: 0.18;
+      animation: drift 20s ease-in-out infinite alternate;
+    }
+    .orb-1 { width: 600px; height: 600px; background: var(--violet); top: -200px; left: -150px; animation-duration: 22s; }
+    .orb-2 { width: 500px; height: 500px; background: var(--cyan); bottom: -150px; right: -100px; animation-duration: 18s; animation-delay: -6s; }
+    .orb-3 { width: 400px; height: 400px; background: var(--pink); top: 40%; left: 45%; animation-duration: 25s; animation-delay: -12s; }
+
+    @keyframes drift {
+      0%   { transform: translate(0, 0) scale(1); }
+      50%  { transform: translate(30px, 20px) scale(1.07); }
+      100% { transform: translate(-20px, 35px) scale(0.95); }
+    }
+
+    /* Grid noise overlay */
+    .bg-grid {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+      background-image:
+        linear-gradient(rgba(255,255,255,0.015) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255,255,255,0.015) 1px, transparent 1px);
+      background-size: 50px 50px;
+    }
+
+    /* ============================================================
+       LAYOUT WRAPPER
+    ============================================================ */
+    .app {
+      position: relative;
+      z-index: 1;
+      max-width: 900px;
+      margin: 0 auto;
+      padding: 2rem 1.5rem 5rem;
+    }
+
+    /* ============================================================
+       HEADER
+    ============================================================ */
+    header {
+      text-align: center;
+      margin-bottom: 2.5rem;
+      padding-top: 1rem;
+    }
+    .logo-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(0,245,200,0.08);
+      border: 1px solid rgba(0,245,200,0.2);
+      border-radius: 99px;
+      padding: 6px 16px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--cyan);
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      margin-bottom: 1.2rem;
+    }
+    .logo-badge .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--cyan);
+      box-shadow: 0 0 8px var(--cyan);
+      animation: pulse 2s ease-in-out infinite;
+    }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50%       { opacity: 0.4; transform: scale(0.8); }
+    }
+    h1 {
+      font-family: 'Syne', sans-serif;
+      font-size: clamp(2rem, 5vw, 3.2rem);
+      font-weight: 800;
+      line-height: 1.1;
+      background: linear-gradient(135deg, #fff 30%, var(--cyan) 70%, var(--violet) 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      margin-bottom: 0.75rem;
+    }
+    .tagline {
+      color: var(--muted);
+      font-size: 1rem;
+      font-weight: 400;
+      max-width: 480px;
+      margin: 0 auto;
+    }
+
+    /* ============================================================
+       STUDENT CARD
+    ============================================================ */
+    .student-card {
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+      background: rgba(139,92,246,0.08);
+      border: 1px solid rgba(139,92,246,0.25);
+      border-radius: var(--r);
+      padding: 1rem 1.4rem;
+      max-width: 560px;
+      margin: 1.4rem auto 0;
+      text-align: left;
+    }
+    .student-avatar {
+      width: 52px;
+      height: 52px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, var(--violet), var(--cyan));
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: 'Syne', sans-serif;
+      font-weight: 800;
+      font-size: 14px;
+      color: #05060f;
+      flex-shrink: 0;
+      letter-spacing: 0.05em;
+    }
+    .student-details { flex: 1; min-width: 0; }
+    .student-name {
+      font-family: 'Syne', sans-serif;
+      font-weight: 700;
+      font-size: 1rem;
+      color: var(--text);
+      margin-bottom: 0.45rem;
+    }
+    .student-meta { display: flex; flex-wrap: wrap; gap: 6px; }
+    .meta-chip {
+      background: rgba(255,255,255,0.05);
+      border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 99px;
+      padding: 3px 10px;
+      font-size: 11px;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    /* ============================================================
+       MODE TOGGLE
+    ============================================================ */
+    .mode-toggle {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 99px;
+      padding: 5px;
+      width: fit-content;
+      margin: 0 auto 2rem;
+    }
+    .mode-btn {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 22px;
+      border: none;
+      border-radius: 99px;
+      cursor: pointer;
+      font-family: 'DM Sans', sans-serif;
+      font-size: 14px;
+      font-weight: 500;
+      transition: all 0.28s ease;
+      background: transparent;
+      color: var(--muted);
+    }
+    .mode-btn.active {
+      background: linear-gradient(135deg, rgba(0,245,200,0.15), rgba(139,92,246,0.15));
+      color: var(--text);
+      border: 1px solid rgba(0,245,200,0.25);
+    }
+    .mode-btn svg { width: 16px; height: 16px; }
+
+    /* ============================================================
+       GLASS CARD
+    ============================================================ */
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--r);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      padding: 1.75rem;
+    }
+    .card-title {
+      font-family: 'Syne', sans-serif;
+      font-size: 1rem;
+      font-weight: 700;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      font-size: 11px;
+      margin-bottom: 1rem;
+    }
+
+    /* ============================================================
+       CAMERA / FACE MODE
+    ============================================================ */
+    #face-section { display: none; }
+    #text-section  { display: block; }
+
+    .camera-wrap {
+      position: relative;
+      width: 100%;
+      max-width: 420px;
+      margin: 0 auto 1.25rem;
+      border-radius: var(--r);
+      overflow: hidden;
+      background: #080a1a;
+      aspect-ratio: 4/3;
+      border: 1px solid var(--border);
+    }
+    #webcam {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      transform: scaleX(-1); /* Mirror effect */
+    }
+    .camera-overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-direction: column;
+      gap: 10px;
+      color: var(--muted);
+      font-size: 14px;
+      pointer-events: none;
+    }
+    .camera-overlay svg { width: 40px; height: 40px; opacity: 0.4; }
+    /* Corner brackets decorating the camera preview */
+    .camera-wrap::before,
+    .camera-wrap::after {
+      content: '';
+      position: absolute;
+      width: 28px;
+      height: 28px;
+      border-color: var(--cyan);
+      border-style: solid;
+      border-width: 0;
+      z-index: 2;
+      opacity: 0.7;
+    }
+    .camera-wrap::before { top: 10px; left: 10px; border-top-width: 2px; border-left-width: 2px; border-top-left-radius: 4px; }
+    .camera-wrap::after  { bottom: 10px; right: 10px; border-bottom-width: 2px; border-right-width: 2px; border-bottom-right-radius: 4px; }
+
+    /* Canvas for face detection overlay */
+    #face-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      transform: scaleX(-1);
+    }
+
+    /* Live emotion bar */
+    .live-emotion {
+      display: none;
+      background: rgba(0,245,200,0.06);
+      border: 1px solid rgba(0,245,200,0.15);
+      border-radius: var(--r-sm);
+      padding: 12px 16px;
+      margin-bottom: 1rem;
+      font-size: 14px;
+      color: var(--cyan);
+      text-align: center;
+      font-weight: 500;
+    }
+    .live-emotion span { color: var(--text); font-weight: 700; }
+
+    .face-controls {
+      display: flex;
+      gap: 10px;
+      justify-content: center;
+      flex-wrap: wrap;
+    }
+
+    /* ============================================================
+       TEXT MODE
+    ============================================================ */
+    .text-area-wrap {
+      position: relative;
+    }
+    textarea {
+      width: 100%;
+      background: rgba(0,0,0,0.3);
+      border: 1px solid var(--border);
+      border-radius: var(--r-sm);
+      color: var(--text);
+      font-family: 'DM Sans', sans-serif;
+      font-size: 15px;
+      line-height: 1.6;
+      padding: 1rem 1.25rem;
+      resize: none;
+      outline: none;
+      transition: border-color 0.2s;
+      height: 120px;
+    }
+    textarea::placeholder { color: var(--dim); }
+    textarea:focus { border-color: rgba(0,245,200,0.4); }
+
+    .keyword-hints {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 0.75rem;
+    }
+    .kw-pill {
+      background: rgba(255,255,255,0.04);
+      border: 1px solid var(--border);
+      border-radius: 99px;
+      padding: 3px 10px;
+      font-size: 12px;
+      color: var(--dim);
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .kw-pill:hover { background: rgba(0,245,200,0.1); color: var(--cyan); border-color: rgba(0,245,200,0.3); }
+
+    /* ============================================================
+       BUTTONS
+    ============================================================ */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 11px 24px;
+      border-radius: 99px;
+      border: none;
+      cursor: pointer;
+      font-family: 'DM Sans', sans-serif;
+      font-size: 14px;
+      font-weight: 600;
+      transition: all 0.25s ease;
+      position: relative;
+      overflow: hidden;
+    }
+    .btn-primary {
+      background: linear-gradient(135deg, rgba(0,245,200,0.9), rgba(139,92,246,0.9));
+      color: #05060f;
+    }
+    .btn-primary:hover { transform: translateY(-1px); box-shadow: 0 6px 28px rgba(0,245,200,0.3); }
+    .btn-primary:active { transform: translateY(0); }
+    .btn-outline {
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid var(--border);
+    }
+    .btn-outline:hover { border-color: rgba(0,245,200,0.3); color: var(--cyan); background: rgba(0,245,200,0.05); }
+    .btn-sm { padding: 8px 16px; font-size: 13px; }
+    .btn-danger { background: rgba(248,113,113,0.15); color: var(--red); border: 1px solid rgba(248,113,113,0.25); }
+    .btn-danger:hover { background: rgba(248,113,113,0.25); }
+
+    /* ============================================================
+       DIVIDER
+    ============================================================ */
+    .divider {
+      height: 1px;
+      background: linear-gradient(90deg, transparent, var(--border), transparent);
+      margin: 1.5rem 0;
+    }
+
+    /* ============================================================
+       LOADING ANIMATION
+    ============================================================ */
+    #loading-overlay {
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 1.5rem;
+      padding: 3rem 2rem;
+      text-align: center;
+    }
+    #loading-overlay.show { display: flex; }
+
+    .spinner-wrap {
+      position: relative;
+      width: 72px;
+      height: 72px;
+    }
+    .spinner {
+      width: 72px;
+      height: 72px;
+      border-radius: 50%;
+      border: 2px solid transparent;
+      border-top-color: var(--cyan);
+      border-right-color: var(--violet);
+      animation: spin 1s linear infinite;
+    }
+    .spinner-inner {
+      position: absolute;
+      inset: 10px;
+      border-radius: 50%;
+      border: 2px solid transparent;
+      border-bottom-color: var(--pink);
+      animation: spin 0.6s linear infinite reverse;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .loading-text {
+      font-family: 'Syne', sans-serif;
+      font-size: 1.1rem;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .loading-sub {
+      font-size: 13px;
+      color: var(--muted);
+      margin-top: -1rem;
+    }
+
+    /* progress bar */
+    .progress-track {
+      width: 220px;
+      height: 3px;
+      background: rgba(255,255,255,0.08);
+      border-radius: 99px;
+      overflow: hidden;
+    }
+    .progress-bar {
+      height: 100%;
+      background: linear-gradient(90deg, var(--cyan), var(--violet));
+      border-radius: 99px;
+      animation: load 1.8s ease-in-out infinite;
+    }
+    @keyframes load { 0% { width: 0; margin-left: 0; } 50% { width: 80%; margin-left: 10%; } 100% { width: 0; margin-left: 100%; } }
+
+    /* ============================================================
+       MUSIC PREFERENCE SELECTOR
+    ============================================================ */
+    #pref-section { display: none; }
+    #pref-section.show { display: block; }
+
+    .pref-cards {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin-bottom: 1.25rem;
+    }
+    .pref-card {
+      background: rgba(255,255,255,0.03);
+      border: 1px solid var(--border);
+      border-radius: var(--r-sm);
+      padding: 1.25rem 1rem;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.25s;
+    }
+    .pref-card:hover { border-color: rgba(0,245,200,0.3); background: rgba(0,245,200,0.05); }
+    .pref-card.selected {
+      background: rgba(0,245,200,0.1);
+      border-color: var(--cyan);
+      box-shadow: 0 0 20px rgba(0,245,200,0.12);
+    }
+    .pref-icon { font-size: 28px; margin-bottom: 6px; }
+    .pref-label {
+      font-weight: 600;
+      font-size: 13px;
+      color: var(--text);
+      font-family: 'Syne', sans-serif;
+    }
+    .pref-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+
+    /* ============================================================
+       RESULT SECTION
+    ============================================================ */
+    #result-section { display: none; }
+    #result-section.show { display: block; animation: fadeUp 0.5s ease; }
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(20px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Mood display */
+    .mood-display {
+      display: flex;
+      align-items: center;
+      gap: 1.25rem;
+      margin-bottom: 1.5rem;
+      padding: 1.5rem;
+      background: rgba(0,0,0,0.2);
+      border-radius: var(--r);
+      border: 1px solid var(--border);
+    }
+    .mood-emoji {
+      font-size: 56px;
+      line-height: 1;
+      filter: drop-shadow(0 0 20px rgba(255,255,255,0.2));
+    }
+    .mood-info { flex: 1; }
+    .mood-label {
+      font-family: 'Syne', sans-serif;
+      font-size: 1.6rem;
+      font-weight: 800;
+      background: linear-gradient(135deg, var(--cyan), var(--violet));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      line-height: 1.1;
+      margin-bottom: 0.35rem;
+    }
+    .mood-desc { font-size: 14px; color: var(--muted); margin-bottom: 0.75rem; }
+    .confidence-wrap { display: flex; align-items: center; gap: 10px; }
+    .confidence-bar {
+      flex: 1;
+      height: 5px;
+      background: rgba(255,255,255,0.08);
+      border-radius: 99px;
+      overflow: hidden;
+    }
+    .confidence-fill {
+      height: 100%;
+      background: linear-gradient(90deg, var(--cyan), var(--violet));
+      border-radius: 99px;
+      transition: width 1s ease;
+    }
+    .confidence-pct { font-size: 13px; font-weight: 700; color: var(--cyan); min-width: 36px; }
+
+    /* ============================================================
+       SONG CARDS
+    ============================================================ */
+    .songs-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+      gap: 10px;
+      margin-top: 1rem;
+    }
+    .song-card {
+      background: var(--card2);
+      border: 1px solid var(--border);
+      border-radius: var(--r-sm);
+      padding: 1rem 1.15rem;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      transition: all 0.25s;
+      animation: fadeUp 0.4s ease both;
+    }
+    .song-card:hover {
+      border-color: rgba(0,245,200,0.25);
+      background: rgba(20,26,60,0.9);
+      transform: translateY(-2px);
+      box-shadow: 0 8px 32px rgba(0,0,0,0.4);
+    }
+    .song-num {
+      font-family: 'Syne', sans-serif;
+      font-size: 20px;
+      font-weight: 800;
+      color: var(--dim);
+      min-width: 28px;
+      text-align: right;
+    }
+    .song-info { flex: 1; min-width: 0; }
+    .song-name {
+      font-weight: 600;
+      font-size: 14px;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .song-artist { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .song-yt {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      background: rgba(220,38,38,0.15);
+      border: 1px solid rgba(220,38,38,0.25);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-decoration: none;
+      transition: all 0.2s;
+      flex-shrink: 0;
+    }
+    .song-yt:hover { background: rgba(220,38,38,0.35); transform: scale(1.1); }
+    .song-yt svg { width: 14px; height: 14px; fill: #f87171; }
+
+    /* Animation delays for staggered cards */
+    .song-card:nth-child(1) { animation-delay: 0.05s; }
+    .song-card:nth-child(2) { animation-delay: 0.10s; }
+    .song-card:nth-child(3) { animation-delay: 0.15s; }
+    .song-card:nth-child(4) { animation-delay: 0.20s; }
+    .song-card:nth-child(5) { animation-delay: 0.25s; }
+    .song-card:nth-child(6) { animation-delay: 0.30s; }
+
+    /* ============================================================
+       LAST MOOD SECTION
+    ============================================================ */
+    #last-mood-section {
+      display: none;
+      margin-top: 1.5rem;
+    }
+    #last-mood-section.show { display: block; }
+    .last-mood-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(255,255,255,0.04);
+      border: 1px solid var(--border);
+      border-radius: var(--r-sm);
+      padding: 10px 16px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .last-mood-chip strong { color: var(--text); }
+
+    /* ============================================================
+       DISCLAIMER
+    ============================================================ */
+    .disclaimer {
+      margin-top: 3rem;
+      text-align: center;
+      font-size: 12px;
+      color: var(--dim);
+      line-height: 1.6;
+      padding: 0.75rem;
+      border-top: 1px solid var(--border);
+    }
+    .disclaimer a { color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
+
+    /* ============================================================
+       SECTION SPACING
+    ============================================================ */
+    .section { margin-bottom: 1.25rem; }
+    .section-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 1rem; flex-wrap: wrap; }
+    .section-title {
+      font-family: 'Syne', sans-serif;
+      font-size: 1.1rem;
+      font-weight: 700;
+    }
+
+    /* ============================================================
+       RESPONSIVE
+    ============================================================ */
+    @media (max-width: 600px) {
+      .app { padding: 1.25rem 1rem 4rem; }
+      .pref-cards { grid-template-columns: 1fr; }
+      .songs-grid { grid-template-columns: 1fr; }
+      .mood-display { flex-direction: column; text-align: center; }
+      .mode-btn { padding: 9px 14px; font-size: 13px; }
+    }
+
+    /* ============================================================
+       HELPER UTILITIES
+    ============================================================ */
+    .hidden { display: none !important; }
+    .text-center { text-align: center; }
+    .mt-1 { margin-top: 0.75rem; }
+    .mt-2 { margin-top: 1.5rem; }
+    .flex-center { display: flex; align-items: center; justify-content: center; gap: 10px; }
+  </style>
+</head>
+<body>
+
+<!-- ============================================================
+     ANIMATED BACKGROUND
+============================================================ -->
+<div class="bg-orbs">
+  <div class="orb orb-1"></div>
+  <div class="orb orb-2"></div>
+  <div class="orb orb-3"></div>
+</div>
+<div class="bg-grid"></div>
+
+<!-- ============================================================
+     MAIN APP
+============================================================ -->
+<div class="app">
+
+  <!-- HEADER -->
+  <header>
+    <div class="logo-badge"><div class="dot"></div> AI-Powered &nbsp;·&nbsp; Real-Time Mood Analysis</div>
+    <h1>MoodSense AI</h1>
+    <p class="tagline">Detect your emotion — get music that matches your soul. Face detection or text, your choice.</p>
+
+    <!-- Student Info Card -->
+    <div class="student-card">
+      <div class="student-avatar">KAP</div>
+      <div class="student-details">
+        <div class="student-name">Kunwar Aditya Panwar</div>
+        <div class="student-meta">
+          <span class="meta-chip">📋 Enrolment: 20240110158</span>
+          <span class="meta-chip">🎓 Roll No: MRT24UGBCS080</span>
+          <span class="meta-chip">🏛️ Shobhit University, Meerut</span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- MODE TOGGLE -->
+  <div class="mode-toggle">
+    <button class="mode-btn" id="btn-face" onclick="switchMode('face')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+        <circle cx="12" cy="8" r="5"/><path d="M3 21a9 9 0 0 1 18 0"/>
+        <path d="M9 8c0 1.7 1.3 3 3 3s3-1.3 3-3"/>
+        <circle cx="9.5" cy="7" r="0.6" fill="currentColor" stroke="none"/>
+        <circle cx="14.5" cy="7" r="0.6" fill="currentColor" stroke="none"/>
+      </svg>
+      Face Detection
+    </button>
+    <button class="mode-btn active" id="btn-text" onclick="switchMode('text')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+      </svg>
+      Text Mood
+    </button>
+  </div>
+
+  <!-- ============================================================
+       FACE DETECTION SECTION
+  ============================================================ -->
+  <div id="face-section" class="card section">
+    <div class="card-title">📸 Face Detection Mode</div>
+
+    <div class="camera-wrap" id="camera-wrap">
+      <!-- Placeholder shown before camera starts -->
+      <div class="camera-overlay" id="camera-placeholder">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+          <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
+          <circle cx="12" cy="13" r="4"/>
+        </svg>
+        <span style="font-size:13px;">Camera not started</span>
+      </div>
+      <!-- Video + canvas overlay -->
+      <video id="webcam" autoplay muted playsinline style="display:none;"></video>
+      <canvas id="face-canvas" style="display:none;"></canvas>
+    </div>
+
+    <!-- Live emotion display -->
+    <div class="live-emotion" id="live-emotion">
+      Scanning… &nbsp;|&nbsp; Detected: <span id="live-emotion-label">—</span>
+    </div>
+
+    <!-- Face mode controls -->
+    <div class="face-controls">
+      <button class="btn btn-primary" id="start-cam-btn" onclick="startCamera()">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8" fill="currentColor" stroke="none"/>
+        </svg>
+        Start Camera
+      </button>
+      <button class="btn btn-outline btn-sm" id="capture-btn" onclick="captureEmotion()" style="display:none;">
+        ✨ Capture Emotion
+      </button>
+      <button class="btn btn-danger btn-sm" id="stop-cam-btn" onclick="stopCamera()" style="display:none;">
+        Stop Camera
+      </button>
+    </div>
+
+    <p style="font-size:12px; color:var(--dim); text-align:center; margin-top:0.75rem;" id="model-status">
+      Loading AI models… this may take a moment.
+    </p>
+  </div>
+
+  <!-- ============================================================
+       TEXT INPUT SECTION
+  ============================================================ -->
+  <div id="text-section" class="card section">
+    <div class="card-title">✍️ Tell Us How You Feel</div>
+
+    <div class="text-area-wrap">
+      <textarea id="mood-input" placeholder="Describe your mood… e.g. 'I'm feeling really anxious and stressed today' or 'I'm on top of the world, life is great!'" maxlength="500"></textarea>
+    </div>
+
+    <!-- Quick keyword pills -->
+    <div class="keyword-hints">
+      <span class="kw-pill" onclick="appendText('feeling happy and excited')">😄 Happy & Excited</span>
+      <span class="kw-pill" onclick="appendText('feeling sad and lonely')">😢 Sad & Lonely</span>
+      <span class="kw-pill" onclick="appendText('stressed and anxious')">😰 Stressed Out</span>
+      <span class="kw-pill" onclick="appendText('calm and relaxed')">😌 Calm & Chill</span>
+      <span class="kw-pill" onclick="appendText('pumped up and energetic')">⚡ Super Energetic</span>
+      <span class="kw-pill" onclick="appendText('heartbroken and low')">💔 Heartbroken</span>
+    </div>
+
+    <div class="mt-1 flex-center">
+      <button class="btn btn-primary" onclick="analyzeText()">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
+          <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 14.5v-9l6 4.5-6 4.5z"/>
+        </svg>
+        Analyze My Mood
+      </button>
+    </div>
+  </div>
+
+  <!-- ============================================================
+       LOADING OVERLAY (inside result area)
+  ============================================================ -->
+  <div class="card section" id="loading-section" style="display:none;">
+    <div id="loading-overlay" class="show">
+      <div class="spinner-wrap">
+        <div class="spinner"></div>
+        <div class="spinner-inner"></div>
+      </div>
+      <div class="loading-text" id="loading-text">Analyzing your mood…</div>
+      <div class="loading-sub" id="loading-sub">Processing emotional signals</div>
+      <div class="progress-track"><div class="progress-bar"></div></div>
+    </div>
+  </div>
+
+  <!-- ============================================================
+       MUSIC PREFERENCE SELECTOR
+  ============================================================ -->
+  <div class="card section" id="pref-section">
+    <div class="section-row">
+      <div class="section-title">🎵 What's Your Music Vibe?</div>
+    </div>
+
+    <div class="pref-cards">
+      <div class="pref-card" data-pref="bollywood" onclick="selectPref(this)">
+        <div class="pref-icon">🎬</div>
+        <div class="pref-label">Bollywood</div>
+        <div class="pref-sub">Hindi · Desi vibes</div>
+      </div>
+      <div class="pref-card" data-pref="hollywood" onclick="selectPref(this)">
+        <div class="pref-icon">🌎</div>
+        <div class="pref-label">Hollywood</div>
+        <div class="pref-sub">English · Global hits</div>
+      </div>
+      <div class="pref-card" data-pref="trending" onclick="selectPref(this)">
+        <div class="pref-icon">🔥</div>
+        <div class="pref-label">Trending</div>
+        <div class="pref-sub">Mixed · Right now</div>
+      </div>
+    </div>
+
+    <div class="flex-center">
+      <button class="btn btn-primary" onclick="getRecommendations()" id="get-reco-btn">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>
+        </svg>
+        Get My Playlist
+      </button>
+    </div>
+  </div>
+
+  <!-- ============================================================
+       RESULT SECTION
+  ============================================================ -->
+  <div id="result-section" class="section">
+
+    <!-- Mood Result Card -->
+    <div class="card" style="margin-bottom:1.25rem;">
+      <div class="card-title">🧠 Mood Analysis Result</div>
+      <div class="mood-display">
+        <div class="mood-emoji" id="result-emoji">😊</div>
+        <div class="mood-info">
+          <div class="mood-label" id="result-mood-label">Happy</div>
+          <div class="mood-desc" id="result-mood-desc">You seem to be in a great mood today!</div>
+          <div class="confidence-wrap">
+            <div class="confidence-bar">
+              <div class="confidence-fill" id="confidence-fill" style="width:0%"></div>
+            </div>
+            <div class="confidence-pct" id="confidence-pct">—</div>
+          </div>
+          <div style="font-size:11px; color:var(--dim); margin-top:4px;">AI Confidence Score</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Song Recommendations Card -->
+    <div class="card">
+      <div class="section-row">
+        <div class="section-title">🎧 Your Personalized Playlist</div>
+        <button class="btn btn-outline btn-sm" onclick="resetAll()">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>
+          </svg>
+          Try Again
+        </button>
+      </div>
+      <div class="songs-grid" id="songs-grid">
+        <!-- Song cards injected by JS -->
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================================================
+       LAST MOOD REMEMBERED
+  ============================================================ -->
+  <div id="last-mood-section">
+    <div class="card-title" style="margin-bottom:0.5rem;">🕐 Last Mood Detected</div>
+    <div class="last-mood-chip">
+      <span id="last-mood-emoji">—</span>
+      <span>Last time you felt <strong id="last-mood-text">—</strong></span>
+      <span style="color:var(--dim);">·</span>
+      <span style="color:var(--dim); font-size:12px;" id="last-mood-time">—</span>
+    </div>
+  </div>
+
+  <!-- DISCLAIMER -->
+  <div class="disclaimer">
+    ⚠️ <strong>Disclaimer:</strong> This is a basic mood analysis tool and not a medical or psychological system.
+    It is intended for entertainment and demonstration purposes only. If you are experiencing serious emotional
+    distress, please consult a qualified mental health professional.
+    <br/><br/>
+    Built with <a href="https://github.com/vladmandic/face-api" target="_blank">face-api.js</a> ·
+    No data is sent to any server · All processing happens locally in your browser.
+    <br/><br/>
+    <strong style="color:var(--muted);">Developed by:</strong> Kunwar Aditya Panwar &nbsp;·&nbsp;
+    Enrolment No: 20240110158 &nbsp;·&nbsp; Roll No: MRT24UGBCS080
+    <br/>Shobhit University, Meerut
+  </div>
+
+</div><!-- /.app -->
+
+
+<!-- ============================================================
+     JAVASCRIPT
+============================================================ -->
+<script>
+/* ============================================================
+   SONG DATABASE
+   Mood categories: happy, sad, calm, energetic
+   Pref categories: bollywood, hollywood, trending
+============================================================ */
+const SONGS = {
+  happy: {
+    bollywood: [
+      { name: "Jai Ho",           artist: "A.R. Rahman",            yt: "https://www.youtube.com/watch?v=JMb3nqayYWc" },
+      { name: "Kala Chashma",     artist: "Amar Arshi & Neha Kakkar", yt: "https://www.youtube.com/watch?v=k4yXQkG2s1E" },
+      { name: "Badtameez Dil",    artist: "Benny Dayal",            yt: "https://www.youtube.com/watch?v=II2EO3Nw4m0" },
+      { name: "Gallan Goodiyaan", artist: "Yashita Sharma",         yt: "https://www.youtube.com/watch?v=DNIl2VJfFTE" },
+      { name: "Balam Pichkari",   artist: "Shalmali Kholgade",      yt: "https://www.youtube.com/watch?v=VjyvHdPzXBo" },
+    ],
+    hollywood: [
+      { name: "Happy",             artist: "Pharrell Williams",      yt: "https://www.youtube.com/watch?v=ZbZSe6N_BXs" },
+      { name: "Can't Stop the Feeling", artist: "Justin Timberlake", yt: "https://www.youtube.com/watch?v=ru0K8uYEZWw" },
+      { name: "Uptown Funk",       artist: "Mark Ronson ft. Bruno Mars", yt: "https://www.youtube.com/watch?v=OPf0YbXqDm0" },
+      { name: "Levitating",        artist: "Dua Lipa",               yt: "https://www.youtube.com/watch?v=TUVcZfQe-Kw" },
+      { name: "Good as Hell",      artist: "Lizzo",                  yt: "https://www.youtube.com/watch?v=SmbmeOgWsqE" },
+    ],
+    trending: [
+      { name: "Kesariya",          artist: "Arijit Singh",           yt: "https://www.youtube.com/watch?v=BddP6PYo2gs" },
+      { name: "As It Was",         artist: "Harry Styles",           yt: "https://www.youtube.com/watch?v=H5v3kku4y6Q" },
+      { name: "Srivalli",          artist: "Sid Sriram",             yt: "https://www.youtube.com/watch?v=WmGjTb3VE7s" },
+      { name: "Flowers",           artist: "Miley Cyrus",            yt: "https://www.youtube.com/watch?v=G7KNmW9a75Y" },
+      { name: "Zinda Banda",       artist: "Vishal-Shekar",          yt: "https://www.youtube.com/watch?v=8c6PgkuWoOc" },
+    ]
+  },
+  sad: {
+    bollywood: [
+      { name: "Agar Tum Saath Ho", artist: "Arijit Singh & Alka Yagnik", yt: "https://www.youtube.com/watch?v=sVzvRsl4rEM" },
+      { name: "Channa Mereya",     artist: "Arijit Singh",           yt: "https://www.youtube.com/watch?v=zahrZjKT0OU" },
+      { name: "Tum Hi Ho",         artist: "Arijit Singh",           yt: "https://www.youtube.com/watch?v=Umqb9KENgmk" },
+      { name: "Galliyan",          artist: "Ankit Tiwari",           yt: "https://www.youtube.com/watch?v=KVMVHJLsERg" },
+      { name: "Pehle Bhi Main",    artist: "Vishal Mishra",          yt: "https://www.youtube.com/watch?v=GFSl2IQTV7Y" },
+    ],
+    hollywood: [
+      { name: "Let Her Go",        artist: "Passenger",              yt: "https://www.youtube.com/watch?v=RBumgq5yVrA" },
+      { name: "Someone Like You",  artist: "Adele",                  yt: "https://www.youtube.com/watch?v=hLQl3WQQoQ0" },
+      { name: "The Night We Met",  artist: "Lord Huron",             yt: "https://www.youtube.com/watch?v=KtlgYxa6BMU" },
+      { name: "Fix You",           artist: "Coldplay",               yt: "https://www.youtube.com/watch?v=k4V3Mo61fJM" },
+      { name: "All I Want",        artist: "Kodaline",               yt: "https://www.youtube.com/watch?v=x7LouvlEAFc" },
+    ],
+    trending: [
+      { name: "Vampire",           artist: "Olivia Rodrigo",         yt: "https://www.youtube.com/watch?v=RlPNh_PWioo" },
+      { name: "Die For You",       artist: "The Weeknd",             yt: "https://www.youtube.com/watch?v=mAWn9-TbYU4" },
+      { name: "Ranjha",            artist: "Shershaah",              yt: "https://www.youtube.com/watch?v=K7BWPUQFXBY" },
+      { name: "Golden Hour",       artist: "JVKE",                   yt: "https://www.youtube.com/watch?v=PEM0Vs8jf1w" },
+      { name: "Tere Liye",         artist: "Atif Aslam",             yt: "https://www.youtube.com/watch?v=h3J-kV5s42Y" },
+    ]
+  },
+  calm: {
+    bollywood: [
+      { name: "Phir Le Aaya Dil",  artist: "Arijit Singh",           yt: "https://www.youtube.com/watch?v=yWXqjG7kLuU" },
+      { name: "Raabta",            artist: "Pritam",                  yt: "https://www.youtube.com/watch?v=YS-5DNKXKM4" },
+      { name: "Kabira",            artist: "Rekha Bhardwaj",          yt: "https://www.youtube.com/watch?v=uqkJbG_KGXU" },
+      { name: "Iktara",            artist: "Kavita Seth",             yt: "https://www.youtube.com/watch?v=SXkUCkVx3-0" },
+      { name: "Tum Se Hi",         artist: "Mohit Chauhan",           yt: "https://www.youtube.com/watch?v=3RsLaLqmqmo" },
+    ],
+    hollywood: [
+      { name: "Perfect",           artist: "Ed Sheeran",             yt: "https://www.youtube.com/watch?v=2Vv-BfVoq4g" },
+      { name: "Yellow",            artist: "Coldplay",               yt: "https://www.youtube.com/watch?v=yKNxeF4KMsY" },
+      { name: "A Thousand Years",  artist: "Christina Perri",        yt: "https://www.youtube.com/watch?v=rtOvBOTyX00" },
+      { name: "Thinking Out Loud", artist: "Ed Sheeran",             yt: "https://www.youtube.com/watch?v=lp-EO5I60KA" },
+      { name: "Bloom",             artist: "The Paper Kites",         yt: "https://www.youtube.com/watch?v=YsL-6rvAFMg" },
+    ],
+    trending: [
+      { name: "Positions",         artist: "Ariana Grande",          yt: "https://www.youtube.com/watch?v=tcYodQoapMg" },
+      { name: "Kahani Suno 2.0",   artist: "Kaifi Khalil",           yt: "https://www.youtube.com/watch?v=V2VB_IZBj4k" },
+      { name: "Softly",            artist: "Karan Aujla",            yt: "https://www.youtube.com/watch?v=T8qH8VQRujg" },
+      { name: "Lover",             artist: "Taylor Swift",           yt: "https://www.youtube.com/watch?v=iMMt9UvMzVo" },
+      { name: "Baarish",           artist: "Papon",                  yt: "https://www.youtube.com/watch?v=0dJVZkILjIg" },
+    ]
+  },
+  energetic: {
+    bollywood: [
+      { name: "Malhari",           artist: "Vishal Dadlani",         yt: "https://www.youtube.com/watch?v=l_MyUGq7pgs" },
+      { name: "Zinda",             artist: "Siddharth Mahadevan",    yt: "https://www.youtube.com/watch?v=h5mNDpFLWiU" },
+      { name: "Naatu Naatu",       artist: "Rahul Sipligunj",        yt: "https://www.youtube.com/watch?v=OsU0CGZoV8E" },
+      { name: "Kar Har Maidaan Fateh", artist: "Sukhwinder Singh",  yt: "https://www.youtube.com/watch?v=xkk6a9fCgik" },
+      { name: "Pushpa Pushpa",     artist: "Devi Sri Prasad",        yt: "https://www.youtube.com/watch?v=LOnQX9msxc0" },
+    ],
+    hollywood: [
+      { name: "Believer",          artist: "Imagine Dragons",        yt: "https://www.youtube.com/watch?v=7wtfhZwyrcc" },
+      { name: "Eye of the Tiger",  artist: "Survivor",               yt: "https://www.youtube.com/watch?v=btPJPFnesV4" },
+      { name: "Lose Yourself",     artist: "Eminem",                 yt: "https://www.youtube.com/watch?v=_Yhyp-_hX2s" },
+      { name: "Titanium",          artist: "David Guetta ft. Sia",   yt: "https://www.youtube.com/watch?v=JRfuAukYTKg" },
+      { name: "Thunder",           artist: "Imagine Dragons",        yt: "https://www.youtube.com/watch?v=fKopy74weus" },
+    ],
+    trending: [
+      { name: "Miracle",           artist: "Calvin Harris",          yt: "https://www.youtube.com/watch?v=zxPTQxhBSN0" },
+      { name: "Calm Down",         artist: "Rema & Selena Gomez",    yt: "https://www.youtube.com/watch?v=WcIcVapfqXw" },
+      { name: "Blinding Lights",   artist: "The Weeknd",             yt: "https://www.youtube.com/watch?v=4NRXx6U8ABQ" },
+      { name: "Nain Tere",         artist: "Karan Aujla",            yt: "https://www.youtube.com/watch?v=8VEEceSHKiQ" },
+      { name: "Industry Baby",     artist: "Lil Nas X",              yt: "https://www.youtube.com/watch?v=UTHLKHL_whs" },
+    ]
+  }
+};
+
+/* ============================================================
+   MOOD META — emojis, labels, descriptions
+============================================================ */
+const MOOD_META = {
+  happy:     { emoji: "😊", label: "Happy",     desc: "You seem to be radiating great energy today! Time to vibe." },
+  sad:       { emoji: "😢", label: "Sad",        desc: "You seem to be feeling a little low. Music can be the best comfort." },
+  calm:      { emoji: "😌", label: "Calm",       desc: "You're in a peaceful, relaxed state of mind. Enjoy the serenity." },
+  energetic: { emoji: "⚡", label: "Energetic",  desc: "Your energy levels are off the charts! Let's match that intensity." },
+  stressed:  { emoji: "😰", label: "Stressed",   desc: "You seem overwhelmed or anxious. Let music help you breathe." },
+  surprised: { emoji: "😮", label: "Surprised",  desc: "Something's caught you off guard. Let's give you a varied mix." },
+  neutral:   { emoji: "😐", label: "Neutral",    desc: "You're in a composed, steady state. A good time for calm tunes." },
+  angry:     { emoji: "😤", label: "Intense",    desc: "You're feeling fired up. Channel that energy into the music." },
+  disgusted: { emoji: "😑", label: "Indifferent",desc: "You're not quite feeling it. Maybe music can spark something." },
+  fearful:   { emoji: "😨", label: "Anxious",    desc: "You're feeling a bit unsettled. Soothing music coming your way." },
+};
+
+/* Mapping face-api emotions to our mood categories */
+const FACE_EMOTION_MAP = {
+  happy:     'happy',
+  sad:       'sad',
+  neutral:   'calm',
+  surprised: 'energetic',
+  angry:     'energetic',
+  disgusted: 'calm',
+  fearful:   'stressed',
+};
+
+/* Mood from 'stressed' maps to 'calm' songs (to soothe), 'surprised' to 'energetic' */
+const MOOD_TO_SONGS_KEY = {
+  happy:     'happy',
+  sad:       'sad',
+  calm:      'calm',
+  energetic: 'energetic',
+  stressed:  'calm',   // Calm music to de-stress
+  surprised: 'energetic',
+  neutral:   'calm',
+  angry:     'energetic',
+  disgusted: 'calm',
+  fearful:   'calm',
+};
+
+/* ============================================================
+   TEXT MOOD DETECTION — keyword-based NLP
+============================================================ */
+const TEXT_KEYWORDS = {
+  happy:     ['happy', 'joy', 'joyful', 'great', 'awesome', 'excited', 'wonderful', 'amazing', 'fantastic', 'love', 'blessed', 'grateful', 'cheerful', 'elated', 'ecstatic', 'celebrate', 'fun', 'smile', 'laughing', 'on top'],
+  sad:       ['sad', 'cry', 'crying', 'depressed', 'heartbroken', 'lonely', 'alone', 'hurt', 'pain', 'tears', 'miss', 'lost', 'broken', 'low', 'down', 'grief', 'disappointed', 'unhappy', 'melancholy', 'sullen'],
+  stressed:  ['stressed', 'stress', 'anxious', 'anxiety', 'overwhelmed', 'worried', 'panic', 'nervous', 'tense', 'pressure', 'burden', 'exhaust', 'burnout', 'fear', 'scared', 'frightened', 'restless'],
+  energetic: ['energetic', 'pumped', 'motivated', 'fired up', 'hype', 'hyped', 'unstoppable', 'powerful', 'strong', 'workout', 'grind', 'hustle', 'electric', 'ready', 'lets go', "let's go", 'boss', 'champion'],
+  calm:      ['calm', 'chill', 'relaxed', 'peace', 'peaceful', 'serene', 'quiet', 'gentle', 'mellow', 'steady', 'comfortable', 'content', 'okay', 'fine', 'alright'],
+  neutral:   ['neutral', 'okay', 'fine', 'normal', 'nothing', 'bored', 'meh', 'so-so', 'whatever', 'average'],
+};
+
+function detectMoodFromText(text) {
+  const lower = text.toLowerCase();
+  const scores = {};
+  let totalHits = 0;
+
+  /* Count keyword hits per mood category */
+  for (const [mood, keywords] of Object.entries(TEXT_KEYWORDS)) {
+    scores[mood] = 0;
+    for (const kw of keywords) {
+      if (lower.includes(kw)) { scores[mood]++; totalHits++; }
+    }
+  }
+
+  /* Find the winning mood */
+  const sorted = Object.entries(scores).sort((a,b) => b[1] - a[1]);
+  const winner = sorted[0];
+
+  if (winner[1] === 0) {
+    /* No keywords matched — default to calm/neutral */
+    return { mood: 'neutral', confidence: 52 };
+  }
+
+  /* Calculate a "confidence" from proportion of hits */
+  const raw = Math.round((winner[1] / Math.max(totalHits, 1)) * 100);
+  const confidence = Math.min(95, Math.max(58, raw * 6 + 55));
+  return { mood: winner[0], confidence };
+}
+
+/* ============================================================
+   APP STATE
+============================================================ */
+let currentMode  = 'text';       // 'face' | 'text'
+let currentMood  = null;         // detected mood string
+let selectedPref = null;         // 'bollywood' | 'hollywood' | 'trending'
+let stream       = null;         // webcam stream
+let detectionLoop = null;        // requestAnimationFrame handle
+let modelsLoaded = false;
+let capturedEmotion = null;      // emotion captured from face
+
+/* Model loading URL (vladmandic/face-api on jsdelivr) */
+const MODEL_URL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.12/model';
+
+/* ============================================================
+   INITIALIZATION
+============================================================ */
+window.addEventListener('DOMContentLoaded', () => {
+  loadLastMood();
+  loadModels();  /* Pre-load face-api models in background */
+});
+
+/* Pre-load face-api models so they're ready when camera starts */
+async function loadModels() {
+  try {
+    await faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL);
+    await faceapi.nets.faceExpressionNet.loadFromUri(MODEL_URL);
+    modelsLoaded = true;
+    const el = document.getElementById('model-status');
+    if (el) el.textContent = '✅ AI models loaded — ready to detect!';
+  } catch(e) {
+    console.warn('Model load error:', e);
+    const el = document.getElementById('model-status');
+    if (el) el.textContent = '⚠️ Model load failed. Use Text Mode instead.';
+  }
+}
+
+/* ============================================================
+   MODE SWITCHING
+============================================================ */
+function switchMode(mode) {
+  currentMode = mode;
+  const faceEl  = document.getElementById('face-section');
+  const textEl  = document.getElementById('text-section');
+  const faceBtn = document.getElementById('btn-face');
+  const textBtn = document.getElementById('btn-text');
+
+  if (mode === 'face') {
+    faceEl.style.display = 'block';
+    textEl.style.display  = 'none';
+    faceBtn.classList.add('active');
+    textBtn.classList.remove('active');
+  } else {
+    faceEl.style.display = 'none';
+    textEl.style.display  = 'block';
+    textBtn.classList.add('active');
+    faceBtn.classList.remove('active');
+    /* Stop camera if switching away */
+    stopCamera();
+  }
+
+  /* Reset result on mode switch */
+  hideResults();
+}
+
+/* ============================================================
+   CAMERA CONTROL
+============================================================ */
+async function startCamera() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    alert('Your browser does not support camera access. Please use Text Mode.');
+    return;
+  }
+
+  /* Wait for models */
+  if (!modelsLoaded) {
+    document.getElementById('model-status').textContent = '⏳ Still loading AI models, please wait…';
+    await waitForModels();
+  }
+
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 640, height: 480 } });
+    const video = document.getElementById('webcam');
+    const canvas = document.getElementById('face-canvas');
+    const placeholder = document.getElementById('camera-placeholder');
+
+    video.srcObject = stream;
+    await video.play();
+
+    /* Show video, canvas; hide placeholder */
+    video.style.display   = 'block';
+    canvas.style.display  = 'block';
+    placeholder.style.display = 'none';
+
+    /* Resize canvas to match video */
+    video.addEventListener('loadedmetadata', () => {
+      canvas.width  = video.videoWidth;
+      canvas.height = video.videoHeight;
+    });
+
+    /* Toggle buttons */
+    document.getElementById('start-cam-btn').style.display  = 'none';
+    document.getElementById('capture-btn').style.display    = 'inline-flex';
+    document.getElementById('stop-cam-btn').style.display   = 'inline-flex';
+    document.getElementById('live-emotion').style.display   = 'block';
+    document.getElementById('model-status').textContent = '🎯 Face tracking active — click Capture to use this emotion';
+
+    /* Start detection loop */
+    runFaceDetection(video, canvas);
+
+  } catch(err) {
+    console.error('Camera error:', err);
+    alert('Could not access camera: ' + err.message + '\n\nPlease allow camera access or use Text Mode.');
+  }
+}
+
+function waitForModels(ms = 300) {
+  return new Promise(resolve => {
+    const check = setInterval(() => {
+      if (modelsLoaded) { clearInterval(check); resolve(); }
+    }, ms);
+  });
+}
+
+function stopCamera() {
+  if (stream) {
+    stream.getTracks().forEach(t => t.stop());
+    stream = null;
+  }
+  if (detectionLoop) { cancelAnimationFrame(detectionLoop); detectionLoop = null; }
+
+  const video   = document.getElementById('webcam');
+  const canvas  = document.getElementById('face-canvas');
+  const ph      = document.getElementById('camera-placeholder');
+  if (video)  { video.srcObject = null; video.style.display  = 'none'; }
+  if (canvas) { canvas.style.display = 'none'; const ctx = canvas.getContext('2d'); ctx.clearRect(0,0,canvas.width,canvas.height); }
+  if (ph)     ph.style.display = 'flex';
+
+  document.getElementById('start-cam-btn').style.display  = 'inline-flex';
+  document.getElementById('capture-btn').style.display    = 'none';
+  document.getElementById('stop-cam-btn').style.display   = 'none';
+  document.getElementById('live-emotion').style.display   = 'none';
+  document.getElementById('model-status').textContent     = 'Camera stopped.';
+}
+
+/* ============================================================
+   FACE DETECTION LOOP (runs continuously while camera is on)
+============================================================ */
+async function runFaceDetection(video, canvas) {
+  const ctx = canvas.getContext('2d');
+  const options = new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.5 });
+
+  const detect = async () => {
+    if (!stream) return; /* Camera stopped */
+
+    try {
+      const result = await faceapi
+        .detectSingleFace(video, options)
+        .withFaceExpressions();
+
+      /* Clear previous drawings */
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      if (result) {
+        const { box } = result.detection;
+        const expressions = result.expressions;
+
+        /* Draw face bounding box */
+        ctx.strokeStyle = '#00f5c8';
+        ctx.lineWidth   = 2;
+        ctx.shadowColor = '#00f5c8';
+        ctx.shadowBlur  = 8;
+        ctx.strokeRect(box.x, box.y, box.width, box.height);
+        ctx.shadowBlur = 0;
+
+        /* Dot at each corner */
+        [[box.x, box.y], [box.x+box.width, box.y], [box.x, box.y+box.height], [box.x+box.width, box.y+box.height]]
+          .forEach(([cx, cy]) => {
+            ctx.beginPath(); ctx.arc(cx, cy, 4, 0, Math.PI*2);
+            ctx.fillStyle = '#00f5c8'; ctx.fill();
+          });
+
+        /* Top emotion label */
+        const topEmotion = Object.entries(expressions).sort((a,b) => b[1]-a[1])[0];
+        const [eName, eVal] = topEmotion;
+        capturedEmotion = { emotion: eName, confidence: Math.round(eVal * 100) };
+
+        ctx.fillStyle    = '#00f5c8';
+        ctx.font         = 'bold 13px DM Sans, sans-serif';
+        ctx.fillText(`${eName.toUpperCase()} · ${Math.round(eVal*100)}%`, box.x, box.y > 20 ? box.y - 8 : box.y + box.height + 16);
+
+        /* Update live emotion bar */
+        const mapped = FACE_EMOTION_MAP[eName] || 'neutral';
+        const meta   = MOOD_META[mapped];
+        document.getElementById('live-emotion-label').textContent = `${meta.emoji} ${meta.label} (${Math.round(eVal*100)}%)`;
+      } else {
+        capturedEmotion = null;
+        document.getElementById('live-emotion-label').textContent = 'No face detected…';
+      }
+    } catch(e) { /* Silently ignore frame errors */ }
+
+    detectionLoop = requestAnimationFrame(detect);
+  };
+
+  detect();
+}
+
+/* ============================================================
+   CAPTURE EMOTION FROM FACE
+============================================================ */
+function captureEmotion() {
+  if (!capturedEmotion) {
+    alert('No face detected! Make sure your face is visible to the camera.');
+    return;
+  }
+
+  const faceEmotionName = capturedEmotion.emotion;
+  const mappedMood      = FACE_EMOTION_MAP[faceEmotionName] || 'neutral';
+
+  /* Build confidence (face-api confidence + small variance)  */
+  const conf = Math.min(97, Math.max(60, capturedEmotion.confidence + Math.floor(Math.random() * 8)));
+
+  currentMood = { mood: mappedMood, confidence: conf, rawEmotion: faceEmotionName };
+  showPrefSection();
+}
+
+/* ============================================================
+   TEXT ANALYSIS
+============================================================ */
+function analyzeText() {
+  const input = document.getElementById('mood-input').value.trim();
+  if (!input) {
+    alert('Please describe how you feel first!');
+    return;
+  }
+
+  const result = detectMoodFromText(input);
+  currentMood  = result;
+
+  /* Show loading then pref section */
+  showLoading('Analyzing your words…', 'Running sentiment analysis', () => {
+    showPrefSection();
+  });
+}
+
+/* Helper for keyword pills */
+function appendText(txt) {
+  const ta = document.getElementById('mood-input');
+  ta.value = txt;
+  ta.focus();
+}
+
+/* ============================================================
+   PREFERENCE SELECTION
+============================================================ */
+function selectPref(el) {
+  document.querySelectorAll('.pref-card').forEach(c => c.classList.remove('selected'));
+  el.classList.add('selected');
+  selectedPref = el.dataset.pref;
+}
+
+/* ============================================================
+   GET RECOMMENDATIONS
+============================================================ */
+function getRecommendations() {
+  if (!selectedPref) {
+    alert('Please select a music preference first!');
+    return;
+  }
+  showLoading('Curating your playlist…', 'Matching songs to your vibe', () => {
+    renderResults();
+  });
+}
+
+/* ============================================================
+   RENDER RESULT
+============================================================ */
+function renderResults() {
+  const { mood, confidence } = currentMood;
+  const meta     = MOOD_META[mood] || MOOD_META['neutral'];
+  const songKey  = MOOD_TO_SONGS_KEY[mood] || 'calm';
+  const songs    = SONGS[songKey][selectedPref] || [];
+
+  /* Update mood card */
+  document.getElementById('result-emoji').textContent        = meta.emoji;
+  document.getElementById('result-mood-label').textContent   = meta.label;
+  document.getElementById('result-mood-desc').textContent    = meta.desc;
+  document.getElementById('confidence-pct').textContent      = confidence + '%';
+
+  /* Animate confidence bar */
+  setTimeout(() => {
+    document.getElementById('confidence-fill').style.width = confidence + '%';
+  }, 100);
+
+  /* Build song cards */
+  const grid = document.getElementById('songs-grid');
+  grid.innerHTML = '';
+
+  /* Show up to 5 songs (or all if fewer) */
+  const display = songs.slice(0, 5);
+  display.forEach((song, i) => {
+    const card = document.createElement('div');
+    card.className = 'song-card';
+    card.innerHTML = `
+      <div class="song-num">${String(i+1).padStart(2,'0')}</div>
+      <div class="song-info">
+        <div class="song-name" title="${song.name}">${song.name}</div>
+        <div class="song-artist">${song.artist}</div>
+      </div>
+      <a class="song-yt" href="${song.yt}" target="_blank" rel="noopener" title="Open on YouTube">
+        <svg viewBox="0 0 24 24">
+          <path d="M23.5 6.19a3 3 0 0 0-2.12-2.12C19.6 3.5 12 3.5 12 3.5s-7.6 0-9.38.57A3 3 0 0 0 .5 6.19C0 7.98 0 12 0 12s0 4.02.5 5.81a3 3 0 0 0 2.12 2.12C4.4 20.5 12 20.5 12 20.5s7.6 0 9.38-.57a3 3 0 0 0 2.12-2.12C24 16.02 24 12 24 12s0-4.02-.5-5.81zM9.75 15.5v-7l6.5 3.5-6.5 3.5z"/>
+        </svg>
+      </a>
+    `;
+    grid.appendChild(card);
+  });
+
+  /* Save to localStorage */
+  saveMood(mood, meta.emoji, meta.label);
+
+  /* Show result section */
+  const resultSection = document.getElementById('result-section');
+  resultSection.classList.add('show');
+  resultSection.style.display = 'block';
+
+  /* Smooth scroll */
+  setTimeout(() => resultSection.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
+}
+
+/* ============================================================
+   LOADING ANIMATION
+============================================================ */
+function showLoading(text, sub, callback) {
+  const loadSection = document.getElementById('loading-section');
+  document.getElementById('loading-text').textContent = text;
+  document.getElementById('loading-sub').textContent  = sub;
+  loadSection.style.display = 'block';
+
+  /* Hide other sections temporarily */
+  document.getElementById('pref-section').classList.remove('show');
+  document.getElementById('result-section').classList.remove('show');
+  document.getElementById('result-section').style.display = 'none';
+
+  /* Simulate AI processing time (1.6–2.2 seconds) */
+  const delay = 1600 + Math.random() * 600;
+  setTimeout(() => {
+    loadSection.style.display = 'none';
+    callback();
+  }, delay);
+}
+
+function showPrefSection() {
+  document.getElementById('loading-section').style.display = 'none';
+  const ps = document.getElementById('pref-section');
+  ps.classList.add('show');
+  setTimeout(() => ps.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 80);
+}
+
+function hideResults() {
+  document.getElementById('pref-section').classList.remove('show');
+  document.getElementById('result-section').classList.remove('show');
+  document.getElementById('result-section').style.display = 'none';
+  document.getElementById('loading-section').style.display = 'none';
+}
+
+/* ============================================================
+   RESET
+============================================================ */
+function resetAll() {
+  currentMood  = null;
+  selectedPref = null;
+  capturedEmotion = null;
+
+  document.querySelectorAll('.pref-card').forEach(c => c.classList.remove('selected'));
+  document.getElementById('mood-input').value = '';
+  document.getElementById('confidence-fill').style.width = '0%';
+
+  hideResults();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+/* ============================================================
+   LOCALSTORAGE — persist last mood
+============================================================ */
+function saveMood(mood, emoji, label) {
+  const data = { mood, emoji, label, time: new Date().toLocaleString('en-IN', { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' }) };
+  localStorage.setItem('moodsense_last', JSON.stringify(data));
+  loadLastMood(); /* Refresh the display */
+}
+
+function loadLastMood() {
+  try {
+    const raw = localStorage.getItem('moodsense_last');
+    if (!raw) return;
+    const { emoji, label, time } = JSON.parse(raw);
+    document.getElementById('last-mood-emoji').textContent = emoji;
+    document.getElementById('last-mood-text').textContent  = label;
+    document.getElementById('last-mood-time').textContent  = time;
+    document.getElementById('last-mood-section').classList.add('show');
+  } catch(e) { /* Ignore parse errors */ }
+}
+</script>
+
+</body>
+</html>
